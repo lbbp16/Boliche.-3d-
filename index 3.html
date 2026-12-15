@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Boliche 3D</title>
+<meta name="description" content="Boliche 3D com modo solo e PvP online por sala com código (PeerJS).">
+<meta name="theme-color" content="#0b0f1a">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--bg:#0b0f1a;--pn:#151b2e;--tx:#f2f5ff;--ac:#ffb02e;--mu:#8e9ac0;box-sizing:border-box}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0f1a;--pn:#151b2e;--tx:#f2f5ff}}
+:root[data-theme="dark"]{--bg:#0b0f1a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
+canvas{touch-action:none;position:fixed;inset:0;width:100%;height:100%;display:block}
+.ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,8,16,.86);padding:20px;z-index:5}
+.card{background:var(--pn);border-radius:18px;padding:22px;width:100%;max-width:360px;text-align:center}
+h1{margin:0 0 4px;font-size:30px;color:var(--ac)}
+p{color:var(--mu);margin:6px 0 14px;font-size:14px}
+button{width:100%;padding:14px;border:0;border-radius:12px;background:var(--ac);color:#1a1200;font-weight:700;font-size:16px;margin:6px 0}
+button.s{background:#27304f;color:var(--tx)}
+input[type=text]{width:100%;padding:13px;border-radius:12px;border:2px solid #27304f;background:#0e1424;color:var(--tx);font-size:18px;text-align:center;letter-spacing:4px;text-transform:uppercase}
+.code{font-size:40px;letter-spacing:8px;color:var(--ac);font-weight:800;margin:8px 0}
+#hud{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top,0px) + 6px) 8px 6px;z-index:3;display:none;pointer-events:none}
+.pl{background:rgba(10,14,28,.78);border-radius:10px;padding:4px 6px;margin-bottom:4px}
+.pl.on{outline:2px solid var(--ac)}
+.pl b{font-size:12px}.pl span{float:right;font-size:12px;color:var(--ac);font-weight:700}
+.fr{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;margin-top:3px;clear:both}
+.fr div{background:#1c2440;border-radius:4px;font-size:9px;text-align:center;padding:2px 0;min-height:26px;line-height:1.25}
+.fr em{display:block;font-style:normal;color:var(--ac);font-weight:700;font-size:10px}
+#ctl{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(env(safe-area-inset-bottom,0px) + 12px);background:linear-gradient(transparent,rgba(5,8,16,.92) 30%);z-index:3;display:none}
+#ctl{pointer-events:none}#ctl button,#pw{pointer-events:auto}
+#pw{position:fixed;right:12px;top:28%;height:42vh;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--mu)}
+#pw input{flex:1;writing-mode:vertical-lr;direction:rtl;width:34px;accent-color:var(--ac)}
+#pw small{font-weight:700}#pv{color:var(--ac);font-size:14px}
+#hint{text-align:center;font-size:12px;margin:0 0 4px;color:var(--mu)}
+#msg{position:fixed;left:0;right:0;top:36%;text-align:center;font-size:44px;font-weight:900;color:var(--ac);text-shadow:0 3px 12px #000;z-index:4;pointer-events:none;opacity:0;transition:opacity .3s}
+#wait{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);text-align:center;z-index:3;font-size:15px;color:var(--mu);display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="msg"></div>
+<div id="wait"></div>
+<div id="ctl">
+<div id="pw"><small id="pv">75%</small><input id="sp" type="range" min="40" max="100" value="75"><small>Força</small></div>
+<p id="hint">Arraste na tela para mirar · arraste embaixo para mover a bola</p>
+<button id="go">LANÇAR 🎳</button>
+</div>
+
+<div class="ov" id="menu"><div class="card">
+<h1>🎳 Boliche 3D</h1><p>10 rodadas, strikes e spares valendo!</p>
+<button id="bSolo">Modo Solo</button>
+<button class="s" id="bHost">Criar sala (PvP)</button>
+<p style="margin:10px 0 4px">ou entre com um código:</p>
+<input id="inCode" type="text" maxlength="5" placeholder="CÓDIGO">
+<button class="s" id="bJoin">Entrar na sala</button>
+<p id="st" style="color:#ff8a8a"></p>
+</div></div>
+<div class="ov" id="lobby" style="display:none"><div class="card">
+<h1>Sala criada</h1><p>Passe este código ao seu amigo:</p>
+<div class="code" id="rc">-----</div>
+<p>Aguardando o outro jogador…</p>
+<button class="s" id="bCancel">Cancelar</button>
+</div></div>
+<div class="ov" id="end" style="display:none"><div class="card">
+<h1 id="et">Fim de jogo</h1><p id="es"></p>
+<button id="bAgain">Voltar ao menu</button>
+</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let mode='solo',me=0,turn=0,rolls=[[],[]],names=['Jogador 1','Jogador 2'],peer=null,conn=null,over=true;
+let sim=false,simDone=false,pending=null,prevStand=10,tSim=0;
+
+// ---------- 3D ----------
+const R=new THREE.WebGLRenderer({canvas:$('c'),antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+const S=new THREE.Scene();S.background=new THREE.Color(0x0b0f1a);S.fog=new THREE.Fog(0x0b0f1a,14,30);
+const cam=new THREE.PerspectiveCamera(60,1,.05,60);
+function rs(){R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<1?78:58;cam.updateProjectionMatrix()}
+addEventListener('resize',rs);rs();
+S.add(new THREE.AmbientLight(0xffffff,.55));
+const dl=new THREE.DirectionalLight(0xffffff,.7);dl.position.set(2,6,4);S.add(dl);
+const pl=new THREE.PointLight(0xfff2cc,.9,12);pl.position.set(0,3,-13);S.add(pl);
+const box=(w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y,z);S.add(m);return m};
+box(1.06,.1,24,0xc98f4f,0,-.05,-8);            // pista
+box(.3,.1,24,0x1a1a22,-.68,-.09,-8);box(.3,.1,24,0x1a1a22,.68,-.09,-8); // canaletas
+box(.4,.3,24,0x2a2f48,-.98,.05,-8);box(.4,.3,24,0x2a2f48,.98,.05,-8);
+box(3,.1,3.5,0x050508,0,-.1,-16.6);box(3,2,.2,0x1b2038,0,.8,-18.5);
+box(8,.05,30,0x10142a,0,-.25,-8);
+for(let i=0;i<7;i++){const a=box(.03,.001,.3,0x5a3b1c,(i-3)*.14,.002,-4.5+Math.abs(i-3)*.2)}
+for(let i=0;i<10;i++)box(.2,.001,.02,0x5a3b1c,-.5+i*.11,.002,-.3);
+// pinos
+const prof=[[0,0],[.03,0],[.04,.05],[.055,.15],[.035,.25],[.03,.3],[.04,.34],[0,.38]].map(p=>new THREE.Vector2(p[0],p[1]));
+const pg=new THREE.LatheGeometry(prof,14),pm=new THREE.MeshPhongMaterial({color:0xffffff}),rm=new THREE.MeshPhongMaterial({color:0xd02020});
+const pins=[];let k=0;
+for(let r=0;r<4;r++)for(let i=0;i<=r;i++){
+  const g=new THREE.Group(),m=new THREE.Mesh(pg,pm),ring=new THREE.Mesh(new THREE.CylinderGeometry(.037,.037,.014,14),rm);
+  ring.position.y=.275;g.add(m,ring);S.add(g);
+  pins.push({x0:(i-r/2)*.305,z0:-14-r*.264,g,x:0,z:0,vx:0,vz:0,down:false,gone:false,f:0,dx:0,dz:-1});
+}
+const ball=new THREE.Mesh(new THREE.SphereGeometry(.11,24,16),new THREE.MeshPhongMaterial({color:0x2a5bff,shininess:80}));
+[[.04,.06,-.095],[-.04,.07,-.092],[.0,.0,-.11]].forEach(h=>{const d=new THREE.Mesh(new THREE.SphereGeometry(.018,8,6),new THREE.MeshBasicMaterial({color:0}));d.position.set(h[0],h[1]+.03,h[2]);ball.add(d)});
+S.add(ball);
+const B={x:0,z:0,y:.11,vx:0,vz:0,gut:false};
+
+function resetPins(){pins.forEach(p=>{p.x=p.x0;p.z=p.z0;p.vx=p.vz=0;p.down=p.gone=false;p.f=0;p.g.visible=true;p.g.position.set(p.x,0,p.z);p.g.quaternion.set(0,0,0,1)})}
+resetPins();
+
+// ---------- pontuação ----------
+function state(r){let i=0;for(let f=0;f<9;f++){if(i>=r.length)return{f,k:0};if(r[i]==10){i++;continue}if(i+1>=r.length)return{f,k:1};i+=2}
+  const t=r.slice(i);if(!t.length)return{f:9,k:0};if(t.length==1)return{f:9,k:1};
+  if(t.length==2&&(t[0]==10||t[0]+t[1]==10))return{f:9,k:2};return{f:9,k:3,done:1}}
+function frames(r){const o=[];let i=0,c=0;for(let f=0;f<10;f++){if(i>=r.length)break;let m,s;
+  if(f<9){if(r[i]==10){m='X';s=10+(r[i+1]||0)+(r[i+2]||0);i++}else{const a=r[i],b=r[i+1];m=(a||'-')+(b===undefined?'':(a+b==10?'/':(b||'-')));s=a+(b||0)+(a+b==10?(r[i+2]||0):0);i+=2}}
+  else{const t=r.slice(i);m=t.map((v,j)=>v==10?'X':(j>0&&t[j-1]!=10&&t[j-1]+v==10?'/':(v||'-'))).join(' ');s=t.reduce((a,b)=>a+b,0)}
+  c+=s;o.push({m,c})}return o}
+function total(r){const f=frames(r);return f.length?f[f.length-1].c:0}
+function hud(){const np=mode=='pvp'?2:1;let h='';
+  for(let p=0;p<np;p++){const f=frames(rolls[p]);let cells='';
+    for(let i=0;i<10;i++)cells+=`<div>${f[i]?f[i].m+'<em>'+f[i].c+'</em>':''}</div>`;
+    h+=`<div class="pl ${turn==p&&!over?'on':''}"><b>${names[p]}${p==me&&mode=='pvp'?' (você)':''}</b><span>${total(rolls[p])}</span><div class="fr">${cells}</div></div>`}
+  $('hud').innerHTML=h}
+function say(t,ms=1400){const m=$('msg');m.textContent=t;m.style.opacity=1;setTimeout(()=>m.style.opacity=0,ms)}
+
+// ---------- jogo ----------
+function startGame(m,who){mode=m;me=who;turn=0;rolls=[[],[]];over=false;resetPins();
+  ['menu','lobby','end'].forEach(i=>$(i).style.display='none');$('hud').style.display='block';
+  newTurn();hud()}
+function myTurn(){return mode=='solo'||turn==me}
+function newTurn(){sim=false;B.x=0;B.z=0;B.y=.11;B.gut=false;B.vx=B.vz=0;ball.visible=true;ball.position.set(0,.11,0);
+  const mt=myTurn()&&!over;$('ctl').style.display=mt?'block':'none';
+  $('wait').style.display=(!mt&&!over)?'block':'none';$('wait').textContent='Vez de '+names[turn]+'…';
+  if(mt){aim.x=(Math.random()*2-1)*.35;aim.a=0;updAim()}dots(mt);hud()}
+const aim={x:0,a:0},dm=[];
+const dgeo=new THREE.CylinderGeometry(.018,.018,.004,10),dmat=new THREE.MeshBasicMaterial({color:0x000000});
+for(let i=0;i<24;i++){const m=new THREE.Mesh(dgeo,dmat);m.visible=false;S.add(m);dm.push(m)}
+function dots(on){dm.forEach((m,i)=>{const z=-i*.115-.3,x=aim.x+Math.tan(aim.a*Math.PI/180)*(-z);m.visible=on&&Math.abs(x)<.52&&z>-14.6;m.position.set(x,.006,z)})}
+function updAim(){if(sim)return;aim.x=Math.max(-.4,Math.min(.4,aim.x));aim.a=Math.max(-6,Math.min(6,aim.a));B.x=aim.x;ball.position.x=B.x;dots(true)}
+let drag=null;const cv=$('c');
+cv.addEventListener('pointerdown',e=>{if(sim||over||!myTurn())return;drag={x:e.clientX,m:e.clientY>innerHeight*.7?'x':'a'};cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x;drag.x=e.clientX;if(drag.m=='x')aim.x+=dx/innerWidth*1.2;else aim.a+=dx/innerWidth*10;updAim()});
+addEventListener('pointerup',()=>drag=null);
+$('sp').oninput=()=>$('pv').textContent=$('sp').value+'%';
+$('go').onclick=()=>{if(sim||!myTurn()||over)return;const o={t:'throw',x:aim.x,a:aim.a,p:+$('sp').value};send(o);launch(o)};
+function launch(o){dots(false);sim=true;simDone=false;pending=null;tSim=0;$('ctl').style.display='none';$('wait').style.display='none';
+  prevStand=pins.filter(p=>!p.down).length;
+  const a=o.a*Math.PI/180,v=6+o.p*.08;B.x=o.x;B.z=0;B.y=.11;B.gut=false;B.vx=Math.sin(a)*v;B.vz=-Math.cos(a)*v}
+function knock(p,vx,vz){if(p.down)return;p.down=true;p.vx=vx;p.vz=vz;const l=Math.hypot(vx,vz)||1;p.dx=vx/l;p.dz=(vz/l)||-1;if(!isFinite(p.dz))p.dz=-1}
+function step(dt){tSim+=dt;
+  B.x+=B.vx*dt;B.z+=B.vz*dt;
+  if(!B.gut&&Math.abs(B.x)>.56&&B.z>-14){B.gut=true;B.vx=0;B.x=Math.sign(B.x)*.68;B.y=.07}
+  if(B.z<-15.2){B.y=Math.max(-.3,B.y-dt*3);B.vz*=.98}
+  const sp=Math.hypot(B.vx,B.vz);
+  if(!B.gut){for(const p of pins){if(p.down)continue;const dx=p.x-B.x,dz=p.z-B.z,d=Math.hypot(dx,dz);
+    if(d<.17){const nx=dx/d,nz=dz/d;knock(p,B.vx*.55+nx*sp*.5,B.vz*.55+nz*sp*.5);B.vx*=.985;B.vz*=.985}}}
+  for(const p of pins){if(!p.down||p.gone)continue;
+    p.x+=p.vx*dt;p.z+=p.vz*dt;const f=Math.exp(-2.2*dt);p.vx*=f;p.vz*=f;p.f=Math.min(1,p.f+dt*3.5);
+    const ps=Math.hypot(p.vx,p.vz);
+    if(ps>.4)for(const q of pins){if(q===p||q.down)continue;const dx=q.x-p.x,dz=q.z-p.z,d=Math.hypot(dx,dz);
+      if(d<.125){const nx=dx/d,nz=dz/d;knock(q,p.vx*.7+nx*ps*.45,p.vz*.7+nz*ps*.45);p.vx*=.85;p.vz*=.85}}
+    if(p.z<-15.3||Math.abs(p.x)>.72)p.gone=true}
+  let calm=true;for(const p of pins)if(p.down&&!p.gone&&Math.hypot(p.vx,p.vz)>.15)calm=false;
+  if((B.z<-16&&calm&&tSim>1.2)||tSim>9){simDone=true;sim=false;tryFinish()}}
+function tryFinish(){
+  if(myTurn()){const st=[];pins.forEach((p,i)=>{if(!p.down)st.push(i)});send({t:'res',s:st});process(st)}
+  else if(pending)process(pending)}
+function process(st){
+  pins.forEach((p,i)=>{if(!st.includes(i))p.down=true});
+  const n=prevStand-st.length,r=rolls[turn];r.push(n);const s=state(r);
+  const strike=n==10&&(s.f<9?s.k==0:true)&&prevStand==10,spare=!strike&&st.length==0;
+  say(strike?'STRIKE!':spare?'SPARE!':n==0?'Nada…':n+' pinos',1300);
+  pins.forEach(p=>{if(p.down){p.gone=true;p.g.visible=false}});
+  if(st.length==0||s.k==0||s.done)setTimeout(()=>{resetPins()},500);
+  hud();
+  setTimeout(()=>{
+    const np=mode=='pvp'?2:1;
+    if(rolls.slice(0,np).every(x=>state(x).done)){finish();return}
+    if(np==2&&(s.done||s.k==0))turn=1-turn;
+    newTurn()},1700)}
+function finish(){over=true;$('ctl').style.display='none';$('wait').style.display='none';
+  const a=total(rolls[0]),b=total(rolls[1]);let t,d;
+  if(mode=='solo'){t='Fim de jogo';d=`Sua pontuação: ${a}`}
+  else{t=a==b?'Empate!':((a>b)==(me==0)?'Você venceu! 🏆':'Você perdeu');d=`${names[0]}: ${a} × ${names[1]}: ${b}`}
+  $('et').textContent=t;$('es').textContent=d;$('end').style.display='flex';hud()}
+
+// ---------- rede (PeerJS) ----------
+const send=o=>{if(conn&&conn.open)conn.send(o)};
+function onMsg(m){
+  if(m.t=='start'){names=['Anfitrião','Você'];startGame('pvp',1)}
+  else if(m.t=='throw'&&!over&&!sim&&!myTurn())launch(m);
+  else if(m.t=='res'){pending=m.s;if(simDone&&!myTurn())process(m.s)}}
+function setup(c){c.on('data',onMsg);c.on('close',()=>{if(mode=='pvp'&&!over){over=true;$('ctl').style.display='none';$('wait').style.display='none';
+  $('et').textContent='Oponente saiu';$('es').textContent='A conexão foi encerrada.';$('end').style.display='flex'}})}
+function kill(){try{conn&&conn.close()}catch(e){}try{peer&&peer.destroy()}catch(e){}conn=peer=null}
+function code(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<5;i++)s+=a[Math.random()*a.length|0];return s}
+function host(){kill();const c=code();peer=new Peer('bol-'+c);
+  peer.on('open',()=>{$('rc').textContent=c;$('menu').style.display='none';$('lobby').style.display='flex'});
+  peer.on('connection',cn=>{if(conn){cn.close();return}conn=cn;setup(cn);cn.on('open',()=>{send({t:'start'});names=['Você','Convidado'];startGame('pvp',0)})});
+  peer.on('error',e=>{if(e.type=='unavailable-id')host();else{$('lobby').style.display='none';$('menu').style.display='flex';$('st').textContent='Erro de conexão: '+e.type}})}
+function join(){const c=$('inCode').value.trim().toUpperCase();if(c.length<5){$('st').textContent='Digite o código de 5 letras.';return}
+  kill();$('st').style.color='#8e9ac0';$('st').textContent='Conectando…';peer=new Peer();
+  peer.on('open',()=>{conn=peer.connect('bol-'+c,{reliable:true});setup(conn);
+    setTimeout(()=>{if(over&&conn&&!conn.open){$('st').style.color='#ff8a8a';$('st').textContent='Não foi possível conectar.'}},9000)});
+  peer.on('error',e=>{$('st').style.color='#ff8a8a';$('st').textContent=e.type=='peer-unavailable'?'Sala não encontrada.':'Erro de conexão: '+e.type})}
+$('bSolo').onclick=()=>{kill();names=['Você','']; startGame('solo',0)};
+$('bHost').onclick=host;$('bJoin').onclick=join;
+$('bCancel').onclick=()=>{kill();$('lobby').style.display='none';$('menu').style.display='flex'};
+$('bAgain').onclick=()=>{kill();over=true;$('end').style.display='none';$('hud').style.display='none';$('menu').style.display='flex';$('st').textContent='';resetPins();newTurn();$('ctl').style.display='none';$('wait').style.display='none'};
+
+// ---------- loop ----------
+let last=performance.now(),acc=0;
+const look=new THREE.Vector3();
+function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-last)/1000);last=t;
+  if(sim){acc+=dt;while(acc>=1/120&&sim){step(1/120);acc-=1/120}}
+  ball.position.set(B.x,B.y,B.z);
+  if(sim&&B.z>-15)ball.rotation.x-=B.vz*dt/.11*-1*-1*-1;
+  for(const p of pins){if(!p.g.visible)continue;p.g.position.set(p.x,.05*p.f,p.z);
+    if(p.down){const ax=new THREE.Vector3(p.dz,0,-p.dx);p.g.quaternion.setFromAxisAngle(ax,p.f*1.45)}}
+  const cz=Math.max(B.z+2.3,-9.5),cx=B.x*.5,ty=Math.max(B.z-7,-14.5);
+  cam.position.lerp(new THREE.Vector3(cx,.95,cz),.12);look.lerp(new THREE.Vector3(0,.25,ty),.12);cam.lookAt(look);
+  R.render(S,cam)}
+cam.position.set(0,.95,2.3);look.set(0,.25,-7);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
